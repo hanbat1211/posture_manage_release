@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>독서실 자세 인식 (포즈)</title>
+<style>
+:root{--bg:#f3f4f1;--ink:#1d2320;--mut:#5b655f;--line:#cfd5cf;--ok:#1f7a4d;--bad:#b3261e;--card:#fff;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--bg:#141816;--ink:#e8ece9;--mut:#9aa59e;--line:#2c342f;--ok:#4cc38a;--bad:#ff8a80;--card:#1c211e}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Pretendard","Malgun Gothic","Apple SD Gothic Neo",sans-serif}
+main{max-width:980px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:22px;margin:0}
+.mut{color:var(--mut);margin:4px 0;font-size:13px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}
+@media(max-width:760px){.grid{grid-template-columns:1fr}}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}
+.cam{position:relative;aspect-ratio:4/3;background:#0003;border-radius:8px;overflow:hidden}
+video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+#camHint{position:absolute;inset:0;display:grid;place-items:center;color:var(--mut);font-size:13px}
+#camHint[hidden]{display:none}
+#view{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+#view[hidden]{display:none}
+.badge{margin:12px 0 4px;padding:14px;border-radius:8px;font-size:22px;font-weight:700;text-align:center;border:2px solid}
+.badge.good{color:var(--ok)}.badge.bad{color:var(--bad)}
+fieldset{border:1px solid var(--line);border-radius:8px;margin:0 0 10px}
+fieldset label{display:inline-block;margin:0 14px 0 0;color:var(--ink);font-size:14px}
+label{display:block;margin:10px 0 0;font-size:13px;color:var(--mut)}
+input[type=text]{width:100%;padding:7px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
+input[type=range]{width:100%}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+button{padding:9px 12px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);font:inherit;cursor:pointer}
+button:disabled{opacity:.45;cursor:not-allowed}
+#start{margin-top:12px;width:100%;background:var(--ink);color:var(--bg)}
+.btns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+:focus-visible{outline:2px solid var(--ok);outline-offset:2px}
+ol{padding-left:18px;margin:10px 0 0;font-size:12px;color:var(--mut)}
+</style>
+</head>
+<body>
+<main>
+  <h1>독서실 자세 인식</h1>
+  <p class="mut" id="net">Firebase 주소를 넣으면 자세 결과를 ESP32로 보내요. 비워 두면 화면에서만 테스트해요.</p>
+  <section class="grid">
+    <div class="panel">
+      <div class="cam"><video id="video" autoplay playsinline muted></video><div id="camHint">카메라가 꺼져 있어요</div><canvas id="view" width="200" height="200" hidden></canvas></div>
+      <div id="badge" class="badge good">바른 자세</div>
+      <p id="meta" class="mut">출처: 수동 입력</p>
+      <p id="live" class="mut">실시간 판정: AI 자동 모드에서 표시돼요</p>
+    </div>
+    <div class="panel">
+      <fieldset><legend>동작 방식</legend>
+        <label><input type="radio" name="mode" value="ai"> AI 자동 (포즈)</label>
+        <label><input type="radio" name="mode" value="manual" checked> 수동 테스트</label>
+      </fieldset>
+      <div class="btns">
+        <button id="bGood">바른 자세 (G)</button>
+        <button id="bBad">바르지 않은 자세 (B)</button>
+      </div>
+      <label>Firebase DB 주소<input type="text" id="db" value="https://posturemanage-default-rtdb.firebaseio.com" placeholder="https://프로젝트ID-default-rtdb.firebaseio.com"></label>
+      <p class="mut" id="authStatus">Firebase: 로그인 중…</p>
+      <label>티처블 머신 모델 주소<input type="text" id="model" value="https://raw.githubusercontent.com/hanbat1211/posture_manage/main/model.json" placeholder="https://.../model.json"></label>
+      <p class="mut">클래스 설정: 1 = 좋은 자세, 2 = 나쁜 자세, 3 = 구분불가 (나쁜 자세로 전송)</p>
+      <label>최소 확신도 <output id="confOut">0.70</output><input type="range" id="conf" min="0.3" max="0.99" step="0.01" value="0.7"></label>
+      <button id="start">카메라·모델 시작</button>
+      <p class="mut" id="sensors">센서: -</p>
+      <ol id="log"></ol>
+    </div>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@1.3.1/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@teachablemachine/pose@0.8/dist/teachablemachine-pose.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const video = $('video');
+let mode = 'manual', classifier = null, looping = false, beat = 0;
+let cur = {state: 'good', source: 'manual', label: '', conf: 1};
+
+// 입력값 저장/복원 (이 PC의 브라우저에만 저장돼요)
+const FIELDS = ['db', 'model', 'conf'];
+try {
+  const s = JSON.parse(localStorage.getItem('seatcfg2') || '{}');
+  FIELDS.forEach(k => { if (s[k]) $(k).value = s[k]; });
+} catch (e) {}
+function saveCfg() {
+  try {
+    const s = {}; FIELDS.forEach(k => s[k] = $(k).value);
+    localStorage.setItem('seatcfg2', JSON.stringify(s));
+  } catch (e) {}
+}
+function showConf() { $('confOut').textContent = (+$('conf').value).toFixed(2); }
+FIELDS.forEach(k => $(k).addEventListener('change', saveCfg));
+$('conf').addEventListener('input', showConf);
+showConf();
+
+function log(msg) {
+  const li = document.createElement('li');
+  li.textContent = new Date().toLocaleTimeString() + '  ' + msg;
+  const ol = $('log'); ol.prepend(li);
+  while (ol.children.length > 8) ol.lastChild.remove();
+}
+const dbUrl = () => ($('db').value || '').trim().replace(/\/+$/, '');
+
+// 티처블 머신 클래스 이름 -> 자세 상태 (3은 구분불가라서 나쁜 자세로 전송해요)
+const CLASS_MAP = {
+  '1': {state: 'good', name: '좋은 자세'},
+  '2': {state: 'bad',  name: '나쁜 자세'},
+  '3': {state: 'bad',  name: '구분불가 (나쁜 자세로 처리)'}
+};
+
+function render() {
+  const bad = cur.state === 'bad';
+  $('badge').className = 'badge ' + (bad ? 'bad' : 'good');
+  $('badge').textContent = bad ? '바르지 않은 자세' : '바른 자세';
+  const nm = (CLASS_MAP[cur.label] || {}).name || cur.label;
+  $('meta').textContent = '출처: ' + (cur.source === 'pose'
+    ? '포즈 모델 (클래스 ' + cur.label + ' = ' + nm + ', ' + Math.round(cur.conf * 100) + '%)' : '수동 입력');
+}
+
+// ---- Firebase 자동 로그인 (이메일/비밀번호를 코드에 내장, 사용자 입력 없음) ----
+const FB_API_KEY = 'AIzaSyBKVTyS6sXuoib_CTjkBjpqEvm2HQ1PWg8';
+const FB_EMAIL = 'esp32_1_test@gmail.com';
+const FB_PASS = 'esp32_1_test@gmail.com';
+
+// 로그인하면 idToken(약 1시간 유효)을 받아요. 토큰은 메모리에만 두고, 만료되면 자동으로 다시 로그인해요.
+let auth = {idToken: null, expireAt: 0};
+let signingIn = null, lastTry = 0;
+
+function authFail(e) {
+  const m = (e && e.message) || String(e);
+  const hint = /INVALID_LOGIN_CREDENTIALS|INVALID_PASSWORD|EMAIL_NOT_FOUND/.test(m) ? ' (이메일/비밀번호 확인)'
+    : /API key/i.test(m) ? ' (웹 API 키 확인)'
+    : /OPERATION_NOT_ALLOWED/.test(m) ? ' (콘솔에서 이메일/비밀번호 로그인 사용 설정 필요)' : '';
+  return m + hint;
+}
+
+async function signIn() {
+  $('authStatus').textContent = 'Firebase: 로그인 중…';
+  try {
+    const r = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=' + encodeURIComponent(FB_API_KEY), {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({email: FB_EMAIL, password: FB_PASS, returnSecureToken: true})
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error((d.error && d.error.message) || ('HTTP ' + r.status));
+    auth = {idToken: d.idToken, expireAt: Date.now() + (+d.expiresIn - 300) * 1000};   // 만료 5분 전에 갱신
+    $('authStatus').textContent = 'Firebase: 로그인됨 (' + FB_EMAIL + ')';
+    log('Firebase 로그인 OK');
+  } catch (e) {
+    auth = {idToken: null, expireAt: 0};
+    $('authStatus').textContent = 'Firebase 로그인 실패: ' + authFail(e) + ' (10초 뒤 다시 시도)';
+  }
+}
+
+// 유효한 토큰을 돌려줘요. 없거나 만료됐으면 로그인하고, 실패하면 10초 간격으로 재시도해요.
+async function getToken() {
+  if (auth.idToken && Date.now() < auth.expireAt) return auth.idToken;
+  if (!signingIn) {
+    if (Date.now() - lastTry < 10000) return null;
+    lastTry = Date.now();
+    signingIn = signIn().finally(() => { signingIn = null; });
+  }
+  await signingIn;
+  return auth.idToken;
+}
+
+// Firebase로 자세 결과 전송 (beat 값이 바뀌면 ESP32가 "카메라 켜져 있음"으로 봐요)
+async function send() {
+  const db = dbUrl();
+  if (!db) return;
+  const token = await getToken();
+  if (!token) { $('net').textContent = 'Firebase 로그인 대기/실패 중이라 ESP32로 전송되지 않아요 (위 상태 확인)'; return; }
+  beat++;
+  try {
+    const r = await fetch(db + '/seat/posture.json?auth=' + encodeURIComponent(token), {
+      method: 'PUT',
+      body: JSON.stringify({state: cur.state, source: cur.source, label: cur.label, conf: +(+cur.conf).toFixed(2), beat})
+    });
+    if (r.status === 401) auth = {idToken: null, expireAt: 0};   // 다음 주기에 다시 로그인
+    if (!r.ok) throw new Error(r.status === 401 ? 'HTTP 401 (DB 보안 규칙이 이 계정을 허용하는지 확인)' : 'HTTP ' + r.status);
+    $('net').textContent = 'Firebase 전송 OK · ' + new Date().toLocaleTimeString();
+  } catch (e) {
+    $('net').textContent = '전송 실패: ' + e.message;
+  }
+}
+setInterval(send, 2000);
+
+async function pollSensors() {
+  const db = dbUrl();
+  const token = db ? await getToken() : null;
+  if (!token) return;
+  try {
+    const r = await fetch(db + '/seat/sensors.json?auth=' + encodeURIComponent(token));
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const d = await r.json();
+    $('sensors').textContent = d
+      ? '센서: 밝기 ' + d.light + ' · 온도 ' + (d.temp ?? '-') + '℃ · ' + (d.running ? '작동 중' : '정지')
+      : '센서: 아직 데이터가 없어요';
+  } catch (e) { $('sensors').textContent = '센서 읽기 실패: ' + e.message; }
+}
+setInterval(pollSensors, 3000);
+
+function setPosture(state, source, label, conf) {
+  const changed = state !== cur.state || source !== cur.source;
+  cur = {state, source, label: label || '', conf: conf ?? 1};
+  render();
+  if (changed) { log('자세: ' + (state === 'bad' ? '바르지 않음' : '바름') + ' (' + source + ')'); send(); }
+}
+
+// ---- 수동 테스트 (모델·카메라 없이 동작) ----
+function manual(state) { if (mode === 'manual') setPosture(state, 'manual', '', 1); }
+$('bGood').onclick = () => manual('good');
+$('bBad').onclick = () => manual('bad');
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  const k = e.key.toLowerCase();
+  if (k === 'g') manual('good');
+  if (k === 'b') manual('bad');
+});
+
+// ---- AI 자동 (티처블 머신 포즈 모델) ----
+// 포즈 모델은 카메라 영상을 PoseNet으로 관절 좌표로 바꾼 뒤 그 좌표를 분류해요.
+// (ml5 이미지 분류기는 포즈 모델을 읽지 못해서 티처블 머신 포즈 라이브러리를 써요)
+
+// 클래스 이름에서 숫자만 뽑아 1·2·3에 연결해요 ("1", "Class 1", "1 " 모두 가능)
+function classKey(label) { return (String(label).match(/\d+/) || [''])[0]; }
+
+function onResult(top) {
+  if (top.confidence < +$('conf').value) return;
+  const key = classKey(top.label);
+  const c = CLASS_MAP[key];
+  if (c) setPosture(c.state, 'pose', key, top.confidence);
+  // 1·2·3 이외의 클래스는 무시해요
+}
+
+// 어떤 연산 방식(webgl/cpu 등)으로 모델이 돌아가는지 확인용
+function backendName() {
+  try { return tf.getBackend(); } catch (e) { return '확인 불가'; }
+}
+
+// 판정이 한동안 안 나오면 알려줘요 (분류가 느리거나 멈춘 경우)
+let lastTick = 0;
+setInterval(() => {
+  if (mode === 'ai' && classifier && lastTick && performance.now() - lastTick > 5000)
+    $('live').textContent = '판정이 ' + Math.round((performance.now() - lastTick) / 1000) + '초째 안 나와요 (모델 분류가 느리거나 멈춤)';
+}, 2000);
+
+let frames = 0, lastErr = '';
+
+// 분류 결과를 화면에 표시하고 자세 상태에 반영해요
+function showResults(res) {
+  frames++;
+  const nowT = performance.now();
+  const gap = lastTick ? Math.round(nowT - lastTick) : 0;   // 직전 판정 이후 걸린 시간
+  lastTick = nowT;
+  if (res && res.length) {
+    const thr = +$('conf').value;
+    let note = '';
+    if (res[0].confidence < thr) note = '  → 확신도 ' + thr.toFixed(2) + ' 미만이라 무시';
+    else if (!CLASS_MAP[classKey(res[0].label)]) note = '  → 1·2·3 클래스가 아니라 무시 (클래스 이름 확인)';
+    $('live').textContent = '[포즈] 실시간 판정 #' + frames + ': '
+      + res.map(r => r.label + ' ' + Math.round(r.confidence * 100) + '%').join(' · ') + '  (' + gap + 'ms)' + note;
+    onResult(res[0]);
+  } else {
+    $('live').textContent = '[포즈] 실시간 판정 #' + frames + ': 결과 없음';
+  }
+}
+
+// 카메라 한 장면을 가운데 기준 정사각형으로 잘라 200x200 캔버스에 그려요.
+// 티처블 머신 웹캠과 같은 방식이고, 전면 카메라는 좌우 반전해요. 이 캔버스가 화면 미리보기도 돼요.
+const view = $('view');
+const vx = view.getContext('2d');
+let flipInput = true;
+function grabFrame() {
+  const vw = video.videoWidth, vh = video.videoHeight, s = Math.min(vw, vh);
+  vx.save();
+  if (flipInput) { vx.translate(200, 0); vx.scale(-1, 1); }
+  vx.drawImage(video, (vw - s) / 2, (vh - s) / 2, s, s, 0, 0, 200, 200);
+  vx.restore();
+}
+
+async function loop() {
+  if (looping) return;
+  looping = true;
+  while (mode === 'ai' && classifier) {
+    if (video.readyState >= 2 && video.videoWidth) {
+      try {
+        grabFrame();
+        const out = await classifier.estimatePose(view);          // 관절 좌표 추출
+        const pred = await classifier.predict(out.posenetOutput); // 좌표를 자세 클래스로 분류
+        const res = pred.map(p => ({label: p.className, confidence: p.probability}))
+                        .sort((a, b) => b.confidence - a.confidence);
+        // 인식된 관절/뼈대를 미리보기 위에 그려요 (분류 후에 그리므로 판정에는 영향 없어요)
+        if (out.pose && typeof tmPose.drawKeypoints === 'function') {
+          try { tmPose.drawKeypoints(out.pose.keypoints, 0.5, vx); tmPose.drawSkeleton(out.pose.keypoints, 0.5, vx); } catch (e) {}
+        }
+        showResults(res);
+        lastErr = '';
+      } catch (e) {
+        const m = (e && e.message) || String(e);
+        $('live').textContent = '분류 오류: ' + m;
+        if (m !== lastErr) { lastErr = m; log('분류 오류: ' + m); }
+      }
+    } else {
+      $('live').textContent = '카메라 영상 대기 중…';
+    }
+    await new Promise(r => setTimeout(r, 100));
+  }
+  looping = false;
+}
+
+function setMode(m) {
+  mode = m;
+  document.querySelector('input[name=mode][value=' + m + ']').checked = true;
+  $('bGood').disabled = $('bBad').disabled = (m === 'ai');
+  lastTick = performance.now();
+  if (m === 'ai') loop();
+}
+document.querySelectorAll('input[name=mode]').forEach(r => r.addEventListener('change', () => {
+  if (r.value === 'ai' && !classifier) {
+    log('먼저 [카메라·모델 시작]을 눌러 주세요. 모델이 없으면 수동 테스트를 쓰세요.');
+    setMode('manual'); return;
+  }
+  setMode(r.value);
+}));
+
+$('start').onclick = async () => {
+  let url = ($('model').value || '').trim();
+  if (!url) { log('모델 주소가 비어 있어요 → 수동 테스트로 확인하세요.'); return; }
+  if (!/model\.json$/.test(url)) url = url.replace(/\/?$/, '/') + 'model.json';
+  const metaUrl = url.replace(/model\.json$/, 'metadata.json');
+  if (typeof tmPose === 'undefined') { log('티처블 머신 포즈 라이브러리를 불러오지 못했어요(인터넷 확인) → 수동 테스트만 가능해요.'); return; }
+  saveCfg();
+  try {
+    if (video.srcObject) video.srcObject.getTracks().forEach(t => t.stop());
+    const facing = $('cam') ? $('cam').value : 'user';
+    flipInput = facing === 'user';
+    const stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: facing, width: {ideal: 320}, height: {ideal: 240}}});
+    video.style.transform = flipInput ? 'scaleX(-1)' : 'none';
+    video.srcObject = stream; await video.play();
+    $('camHint').hidden = true;
+    view.hidden = false;
+    if (typeof keepAwake === 'function') keepAwake();
+    const t0 = performance.now();
+    log('모델을 불러오는 중…');
+    classifier = await tmPose.load(url, metaUrl);
+    let labels = '';
+    try { labels = ' · 클래스: ' + classifier.getClassLabels().join(', '); } catch (e) {}
+    log('모델 준비 완료 (' + ((performance.now() - t0) / 1000).toFixed(1) + '초, 연산 방식: ' + backendName() + ')' + labels + ' → AI 자동 모드');
+    setMode('ai');
+  } catch (e) {
+    classifier = null;
+    log('시작 실패: ' + (e.message || e) + ' → 수동 테스트 유지');
+    setMode('manual');
+  }
+};
+
+render();
+setMode('manual');
+getToken();   // 열자마자 자동 로그인
+</script>
+</body>
+</html>
