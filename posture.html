@@ -3,68 +3,127 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>독서실 자세 인식 (포즈)</title>
+<title>독서실 자세 인식</title>
+<meta name="theme-color" content="#1f7a4d">
 <style>
-:root{--bg:#f3f4f1;--ink:#1d2320;--mut:#5b655f;--line:#cfd5cf;--ok:#1f7a4d;--bad:#b3261e;--card:#fff;color-scheme:light dark}
-@media (prefers-color-scheme:dark){:root{--bg:#141816;--ink:#e8ece9;--mut:#9aa59e;--line:#2c342f;--ok:#4cc38a;--bad:#ff8a80;--card:#1c211e}}
+:root{--bg:#f3f4f1;--ink:#1d2320;--mut:#5b655f;--line:#cfd5cf;--ok:#1f7a4d;--warn:#9a5b00;--bad:#b3261e;--card:#fff;--soft:#e6ebe7;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--bg:#141816;--ink:#e8ece9;--mut:#9aa59e;--line:#2c342f;--ok:#4cc38a;--warn:#ffb74d;--bad:#ff8a80;--card:#1c211e;--soft:#262d29}}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Pretendard","Malgun Gothic","Apple SD Gothic Neo",sans-serif}
-main{max-width:980px;margin:0 auto;padding:20px 16px 40px}
-h1{font-size:22px;margin:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 "Pretendard","Malgun Gothic","Apple SD Gothic Neo",sans-serif}
+main{max-width:980px;margin:0 auto;padding:16px 16px 40px}
+.top{display:flex;align-items:center;gap:12px}
+h1{font-size:18px;margin:0;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.clock{text-align:right;line-height:1.15}
+#time{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums}
+#date{font-size:12px;color:var(--mut)}
+button{padding:9px 12px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:inherit;cursor:pointer}
+button:disabled{opacity:.45;cursor:not-allowed}
+:focus-visible{outline:2px solid var(--ok);outline-offset:2px}
 .mut{color:var(--mut);margin:4px 0;font-size:13px}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}
-@media(max-width:760px){.grid{grid-template-columns:1fr}}
-.panel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}
-.cam{position:relative;aspect-ratio:4/3;background:#0003;border-radius:8px;overflow:hidden}
-video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
-#camHint{position:absolute;inset:0;display:grid;place-items:center;color:var(--mut);font-size:13px}
-#camHint[hidden]{display:none}
-#view{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.k{font-size:13px;color:var(--mut);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.v{font-size:30px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.25;margin-top:2px}
+.u{font-size:15px;font-weight:500;color:var(--mut);margin-left:3px}
+.chip{font-size:12px;padding:0 8px;border-radius:99px;background:var(--soft);color:var(--mut);line-height:20px}
+.chip.on{color:var(--ok)}
+.chip[hidden]{display:none}
+@media(max-width:600px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.study{grid-column:1/-1}}
+.camp{display:grid;grid-template-columns:minmax(0,360px) minmax(0,1fr);gap:18px;margin-top:14px;align-items:start}
+@media(max-width:700px){.camp{grid-template-columns:1fr}.cam{max-width:320px;margin:0 auto}}
+.cam{position:relative;aspect-ratio:1/1;width:100%;background:#000;border-radius:10px;overflow:hidden}
+video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+#view{position:absolute;inset:0;width:100%;height:100%}
 #view[hidden]{display:none}
-.badge{margin:12px 0 4px;padding:14px;border-radius:8px;font-size:22px;font-weight:700;text-align:center;border:2px solid}
-.badge.good{color:var(--ok)}.badge.bad{color:var(--bad)}
+#camHint{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:10px;padding:16px;text-align:center;color:#e8ece9;background:#000a;font-size:14px}
+#camHint[hidden]{display:none}
+.badge{padding:16px;border-radius:10px;font-size:26px;font-weight:700;text-align:center;border:2px solid;color:var(--mut)}
+.badge.good{color:var(--ok)}.badge.turtle{color:var(--warn)}.badge.bad{color:var(--bad)}
+.bars{display:grid;gap:8px;margin:14px 0 6px}
+.bar{display:grid;grid-template-columns:84px minmax(0,1fr) 42px;align-items:center;gap:8px;font-size:13px}
+.bar i{display:block;height:8px;border-radius:99px;background:var(--soft);overflow:hidden}
+.bar b{display:block;height:100%;width:0;border-radius:99px;transition:width .2s}
+.bar[data-k="1"] b{background:var(--ok)}.bar[data-k="2"] b{background:var(--warn)}.bar[data-k="3"] b{background:var(--bad)}
+.bar em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums;color:var(--mut)}
+#settings{margin-top:14px}
+#settings[hidden]{display:none}
+.sethead{display:flex;align-items:center;justify-content:space-between;gap:8px}
+h2{font-size:17px;margin:0}
+.setgrid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:8px}
+@media(max-width:700px){.setgrid{grid-template-columns:1fr}}
 fieldset{border:1px solid var(--line);border-radius:8px;margin:0 0 10px}
 fieldset label{display:inline-block;margin:0 14px 0 0;color:var(--ink);font-size:14px}
 label{display:block;margin:10px 0 0;font-size:13px;color:var(--mut)}
-input[type=text]{width:100%;padding:7px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
+input[type=text],select{width:100%;padding:7px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
 input[type=range]{width:100%}
-.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-button{padding:9px 12px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);font:inherit;cursor:pointer}
-button:disabled{opacity:.45;cursor:not-allowed}
-#start{margin-top:12px;width:100%;background:var(--ink);color:var(--bg)}
-.btns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-:focus-visible{outline:2px solid var(--ok);outline-offset:2px}
+.btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.btns3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.btns3 button{padding:9px 4px;font-size:14px}
 ol{padding-left:18px;margin:10px 0 0;font-size:12px;color:var(--mut)}
 </style>
 </head>
 <body>
 <main>
-  <h1>독서실 자세 인식</h1>
-  <p class="mut" id="net">Firebase 주소를 넣으면 자세 결과를 ESP32로 보내요. 비워 두면 화면에서만 테스트해요.</p>
-  <section class="grid">
-    <div class="panel">
-      <div class="cam"><video id="video" autoplay playsinline muted></video><div id="camHint">카메라가 꺼져 있어요</div><canvas id="view" width="200" height="200" hidden></canvas></div>
-      <div id="badge" class="badge good">바른 자세</div>
-      <p id="meta" class="mut">출처: 수동 입력</p>
-      <p id="live" class="mut">실시간 판정: AI 자동 모드에서 표시돼요</p>
-    </div>
-    <div class="panel">
-      <fieldset><legend>동작 방식</legend>
-        <label><input type="radio" name="mode" value="ai"> AI 자동 (포즈)</label>
-        <label><input type="radio" name="mode" value="manual" checked> 수동 테스트</label>
-      </fieldset>
-      <div class="btns">
-        <button id="bGood">바른 자세 (G)</button>
-        <button id="bBad">바르지 않은 자세 (B)</button>
+  <header class="top">
+    <h1>독서실 자세 인식</h1>
+    <div class="clock" aria-label="현재 시간"><div id="time">--:--:--</div><div id="date"></div></div>
+    <button id="gear" aria-expanded="false" aria-controls="settings">설정</button>
+  </header>
+
+  <!-- 설정: [설정] 버튼을 눌러야 보여요 (수동 테스트, 로그인 상태, DB·모델 주소) -->
+  <section id="settings" class="panel" hidden aria-label="설정">
+    <div class="sethead"><h2>설정</h2><button id="closeSet">닫기</button></div>
+    <div class="setgrid">
+      <div>
+        <fieldset><legend>동작 방식</legend>
+          <label><input type="radio" name="mode" value="ai" checked> AI 자동 (포즈)</label>
+          <label><input type="radio" name="mode" value="manual"> 수동 테스트</label>
+        </fieldset>
+        <div class="btns3">
+          <button id="b1" disabled>좋은 자세</button>
+          <button id="b2" disabled>거북목</button>
+          <button id="b3" disabled>잘못된 자세</button>
+        </div>
+        <p class="mut">수동 테스트를 고르면 카메라 판정 대신 누른 자세를 ESP32로 보내요. 모델이 없어도 동작하고, 키보드 1·2·3으로도 보낼 수 있어요.</p>
+        <p class="mut" id="live">실시간 판정: -</p>
+        <p class="mut" id="net">전송 상태: -</p>
       </div>
-      <label>Firebase DB 주소<input type="text" id="db" value="https://posturemanage-default-rtdb.firebaseio.com" placeholder="https://프로젝트ID-default-rtdb.firebaseio.com"></label>
-      <p class="mut" id="authStatus">Firebase: 로그인 중…</p>
-      <label>티처블 머신 모델 주소<input type="text" id="model" value="https://raw.githubusercontent.com/hanbat1211/posture_manage/main/model.json" placeholder="https://.../model.json"></label>
-      <p class="mut">클래스 설정: 1 = 좋은 자세, 2 = 나쁜 자세, 3 = 구분불가 (나쁜 자세로 전송)</p>
-      <label>최소 확신도 <output id="confOut">0.70</output><input type="range" id="conf" min="0.3" max="0.99" step="0.01" value="0.7"></label>
-      <button id="start">카메라·모델 시작</button>
-      <p class="mut" id="sensors">센서: -</p>
-      <ol id="log"></ol>
+      <div>
+        <label>Firebase DB 주소<input type="text" id="db" value="https://posturemanage-default-rtdb.firebaseio.com" placeholder="https://프로젝트ID-default-rtdb.firebaseio.com"></label>
+        <p class="mut" id="authStatus">Firebase: 로그인 중…</p>
+        <label>티처블 머신 모델 주소<input type="text" id="model" value="https://raw.githubusercontent.com/hanbat1211/posture_manage/main/model.json" placeholder="https://.../model.json"></label>
+        <p class="mut">클래스: 1 = 좋은 자세, 2 = 거북목 자세, 3 = 잘못된 자세</p>
+        <label>최소 확신도 <output id="confOut">0.50</output><input type="range" id="conf" min="0.3" max="0.99" step="0.01" value="0.5"></label>
+        <label>카메라 방향<select id="cam"><option value="user">전면 카메라</option><option value="environment">후면 카메라</option></select></label>
+        <div class="btns"><button id="restart">카메라 다시 시작</button><button id="stop">카메라 끄기</button></div>
+        <ol id="log"></ol>
+      </div>
+    </div>
+  </section>
+
+  <section class="cards" aria-label="센서 정보">
+    <div class="card"><div class="k">온도</div><div class="v"><span id="tempV">-</span><span class="u">℃</span></div></div>
+    <div class="card"><div class="k">조도</div><div class="v" id="lightV">-</div></div>
+    <div class="card study"><div class="k">오늘 공부한 시간 <span id="seatChip" class="chip" hidden></span></div><div class="v" id="studyV">--:--:--</div></div>
+  </section>
+  <p class="mut" id="sensorNote">센서 정보를 불러오는 중…</p>
+
+  <section class="camp" aria-label="자세 인식">
+    <div class="cam">
+      <video id="video" autoplay playsinline muted></video>
+      <canvas id="view" width="200" height="200" hidden></canvas>
+      <div id="camHint"><span id="camMsg">카메라를 켜는 중…</span><button id="camBtn" hidden>카메라 시작</button></div>
+    </div>
+    <div>
+      <div id="badge" class="badge" role="status">판정 대기 중</div>
+      <div class="bars" aria-label="클래스별 확률">
+        <div class="bar" data-k="1"><span>좋은 자세</span><i><b></b></i><em>-</em></div>
+        <div class="bar" data-k="2"><span>거북목 자세</span><i><b></b></i><em>-</em></div>
+        <div class="bar" data-k="3"><span>잘못된 자세</span><i><b></b></i><em>-</em></div>
+      </div>
+      <p class="mut" id="meta">카메라와 AI 모델을 준비하고 있어요</p>
     </div>
   </section>
 </main>
@@ -73,12 +132,14 @@ ol{padding-left:18px;margin:10px 0 0;font-size:12px;color:var(--mut)}
 <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/pose@0.8/dist/teachablemachine-pose.min.js"></script>
 <script>
 const $ = id => document.getElementById(id);
-const video = $('video');
-let mode = 'manual', classifier = null, looping = false, beat = 0;
-let cur = {state: 'good', source: 'manual', label: '', conf: 1};
+const video = $('video'), view = $('view'), vx = view.getContext('2d');
+const TZ_HOURS = 9;   // "오늘" 날짜 기준 = 한국 시간 (ESP32 #1과 같아야 해요)
+let mode = 'ai', classifier = null, modelUrl = '', camOn = false, starting = false, looping = false, beat = 0;
+let cur = {state: null, source: 'none', label: '', conf: 0};
+let lastTick = 0, frames = 0, lastErr = '', flipInput = true;
 
-// 입력값 저장/복원 (이 PC의 브라우저에만 저장돼요)
-const FIELDS = ['db', 'model', 'conf'];
+// ---- 설정값 저장/복원 (이 기기의 브라우저에만 저장돼요) ----
+const FIELDS = ['db', 'model', 'conf', 'cam'];
 try {
   const s = JSON.parse(localStorage.getItem('seatcfg2') || '{}');
   FIELDS.forEach(k => { if (s[k]) $(k).value = s[k]; });
@@ -101,21 +162,46 @@ function log(msg) {
   while (ol.children.length > 8) ol.lastChild.remove();
 }
 const dbUrl = () => ($('db').value || '').trim().replace(/\/+$/, '');
+const p2 = n => String(n).padStart(2, '0');
+const hms = s => p2(Math.floor(s / 3600)) + ':' + p2(Math.floor(s % 3600 / 60)) + ':' + p2(s % 60);
+const todayKey = () => new Date(Date.now() + TZ_HOURS * 3600e3).toISOString().slice(0, 10);   // 예: 2026-12-03
 
-// 티처블 머신 클래스 이름 -> 자세 상태 (3은 구분불가라서 나쁜 자세로 전송해요)
+// ---- 설정 화면 열기/닫기 ----
+function openSettings(open) {
+  $('settings').hidden = !open;
+  $('gear').setAttribute('aria-expanded', String(open));
+}
+$('gear').onclick = () => openSettings($('settings').hidden);
+$('closeSet').onclick = () => openSettings(false);
+
+// ---- 현재 시간 (이 기기의 시계) ----
+const WD = '일월화수목금토';
+function tick() {
+  const d = new Date();
+  $('time').textContent = p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds());
+  $('date').textContent = d.getFullYear() + '년 ' + (d.getMonth() + 1) + '월 ' + d.getDate() + '일 (' + WD[d.getDay()] + ')';
+  renderStudy();
+}
+
+// 티처블 머신 클래스 이름 -> 자세 상태
 const CLASS_MAP = {
-  '1': {state: 'good', name: '좋은 자세'},
-  '2': {state: 'bad',  name: '나쁜 자세'},
-  '3': {state: 'bad',  name: '구분불가 (나쁜 자세로 처리)'}
+  '1': {state: 'good',   name: '좋은 자세'},
+  '2': {state: 'turtle', name: '거북목 자세'},
+  '3': {state: 'bad',    name: '잘못된 자세'}
 };
+const STATE_TEXT = {good: '좋은 자세', turtle: '거북목 자세', bad: '잘못된 자세'};
+// 클래스 이름에서 숫자만 뽑아 1·2·3에 연결해요 ("1", "Class 1", "1 " 모두 가능)
+function classKey(label) { return (String(label).match(/\d+/) || [''])[0]; }
 
 function render() {
-  const bad = cur.state === 'bad';
-  $('badge').className = 'badge ' + (bad ? 'bad' : 'good');
-  $('badge').textContent = bad ? '바르지 않은 자세' : '바른 자세';
-  const nm = (CLASS_MAP[cur.label] || {}).name || cur.label;
-  $('meta').textContent = '출처: ' + (cur.source === 'pose'
-    ? '포즈 모델 (클래스 ' + cur.label + ' = ' + nm + ', ' + Math.round(cur.conf * 100) + '%)' : '수동 입력');
+  $('badge').className = 'badge ' + (cur.state || '');
+  $('badge').textContent = cur.state ? STATE_TEXT[cur.state] : '판정 대기 중';
+  let m;
+  if (mode === 'manual') m = '수동 테스트 중 · 설정에서 누른 자세를 ESP32로 보내고 있어요';
+  else if (cur.source === 'pose') m = 'AI 판정 · 클래스 ' + cur.label + ' (' + CLASS_MAP[cur.label].name + ') ' + Math.round(cur.conf * 100) + '%';
+  else if (camOn) m = 'AI 판정을 기다리는 중이에요';
+  else m = starting ? '카메라와 AI 모델을 준비하고 있어요' : '카메라가 꺼져 있어요';
+  $('meta').textContent = m;
 }
 
 // ---- Firebase 자동 로그인 (이메일/비밀번호를 코드에 내장, 사용자 입력 없음) ----
@@ -165,12 +251,14 @@ async function getToken() {
   return auth.idToken;
 }
 
-// Firebase로 자세 결과 전송 (beat 값이 바뀌면 ESP32가 "카메라 켜져 있음"으로 봐요)
+// ---- 자세 결과 전송 (beat 값이 바뀌면 ESP32가 "카메라 켜져 있음"으로 봐요) ----
 async function send() {
   const db = dbUrl();
-  if (!db) return;
+  if (!db || !cur.state) return;
+  // AI 모드에서는 실제로 판정이 나오고 있을 때만 보내요 (카메라가 꺼지면 ESP32에 "NO CAM"으로 표시돼요)
+  if (mode === 'ai' && !(camOn && lastTick && performance.now() - lastTick < 5000)) return;
   const token = await getToken();
-  if (!token) { $('net').textContent = 'Firebase 로그인 대기/실패 중이라 ESP32로 전송되지 않아요 (위 상태 확인)'; return; }
+  if (!token) { $('net').textContent = '전송 상태: Firebase 로그인 대기/실패 중이라 보내지 못했어요'; return; }
   beat++;
   try {
     const r = await fetch(db + '/seat/posture.json?auth=' + encodeURIComponent(token), {
@@ -179,74 +267,136 @@ async function send() {
     });
     if (r.status === 401) auth = {idToken: null, expireAt: 0};   // 다음 주기에 다시 로그인
     if (!r.ok) throw new Error(r.status === 401 ? 'HTTP 401 (DB 보안 규칙이 이 계정을 허용하는지 확인)' : 'HTTP ' + r.status);
-    $('net').textContent = 'Firebase 전송 OK · ' + new Date().toLocaleTimeString();
+    $('net').textContent = '전송 상태: OK · ' + new Date().toLocaleTimeString();
   } catch (e) {
-    $('net').textContent = '전송 실패: ' + e.message;
+    $('net').textContent = '전송 상태: 실패 - ' + e.message;
   }
 }
 setInterval(send, 2000);
 
-async function pollSensors() {
+// ---- 기본 화면: Firebase에서 온도·조도·오늘 공부 시간 읽기 ----
+let seat = null, study = undefined, studyKey = '';
+async function pollDash() {
   const db = dbUrl();
-  const token = db ? await getToken() : null;
-  if (!token) return;
+  if (!db) { $('sensorNote').textContent = 'Firebase 주소가 비어 있어요 (설정에서 입력)'; return; }
+  const token = await getToken();
+  if (!token) { $('sensorNote').textContent = 'Firebase 로그인 대기 중… (계속 안 되면 설정에서 확인)'; return; }
+  const q = '.json?auth=' + encodeURIComponent(token), key = todayKey();
   try {
-    const r = await fetch(db + '/seat/sensors.json?auth=' + encodeURIComponent(token));
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    const d = await r.json();
-    $('sensors').textContent = d
-      ? '센서: 밝기 ' + d.light + ' · 온도 ' + (d.temp ?? '-') + '℃ · ' + (d.running ? '작동 중' : '정지')
-      : '센서: 아직 데이터가 없어요';
-  } catch (e) { $('sensors').textContent = '센서 읽기 실패: ' + e.message; }
+    const [rs, rt] = await Promise.all([fetch(db + '/seat/sensors' + q), fetch(db + '/timer/' + key + q)]);
+    if (rs.status === 401 || rt.status === 401) auth = {idToken: null, expireAt: 0};
+    if (!rs.ok || !rt.ok) throw new Error('HTTP ' + (rs.ok ? rt.status : rs.status));
+    seat = await rs.json();
+    study = await rt.json();
+    studyKey = key;
+    renderDash();
+  } catch (e) {
+    $('sensorNote').textContent = '센서 정보를 읽지 못했어요: ' + e.message;
+  }
 }
-setInterval(pollSensors, 3000);
+setInterval(pollDash, 3000);
+
+function ago(sec) {
+  return sec < 60 ? Math.round(sec) + '초 전' : sec < 3600 ? Math.round(sec / 60) + '분 전' : Math.round(sec / 3600) + '시간 전';
+}
+const seatFresh = () => !!(seat && seat.updated && Date.now() - seat.updated < 30000);
+
+function renderDash() {
+  if (!seat) {
+    $('tempV').textContent = '-';
+    $('lightV').textContent = '-';
+    $('sensorNote').textContent = '아직 센서 데이터가 없어요 (ESP32 #1 전원·WiFi 확인)';
+  } else {
+    $('tempV').textContent = seat.temp == null ? '-' : (+seat.temp).toFixed(1);
+    $('lightV').textContent = seat.light == null ? '-' : seat.light;
+    if (seat.updated) {
+      const age = Math.max(0, (Date.now() - seat.updated) / 1000);
+      $('sensorNote').textContent = age < 30 ? '센서 업데이트 ' + ago(age) : 'ESP32 #1 연결 끊김 · 마지막 업데이트 ' + ago(age);
+    } else {
+      $('sensorNote').textContent = '센서 값 읽음 · ' + new Date().toLocaleTimeString();
+    }
+  }
+  renderStudy();
+}
+
+// 오늘 공부 시간: ESP32 #1이 5초마다 올리는 값. 측정 중(ON)이면 그 사이도 1초씩 이어서 보여줘요
+function renderStudy() {
+  const st = seatFresh() ? seat.state || null : null;
+  const isToday = studyKey && studyKey === todayKey();
+  let s = null;
+  if (isToday) {
+    if (study && typeof study.seconds === 'number') s = study.seconds;
+    else if (study === null) s = 0;          // 오늘 기록이 아직 없음
+  } else if (studyKey) s = 0;                // 자정이 지나 새 날짜를 읽기 전
+  if (isToday && s != null && st === 'on' && study && study.updated) {
+    s += Math.min(Math.max(Math.floor((Date.now() - study.updated) / 1000), 0), 30);
+  }
+  $('studyV').textContent = s == null ? '--:--:--' : hms(s);
+  const label = {on: '측정 중', ready: '자리 비움', off: '꺼짐'}[st];
+  const chip = $('seatChip');
+  chip.hidden = !label;
+  chip.textContent = label || '';
+  chip.className = 'chip' + (st === 'on' ? ' on' : '');
+}
 
 function setPosture(state, source, label, conf) {
   const changed = state !== cur.state || source !== cur.source;
   cur = {state, source, label: label || '', conf: conf ?? 1};
   render();
-  if (changed) { log('자세: ' + (state === 'bad' ? '바르지 않음' : '바름') + ' (' + source + ')'); send(); }
+  if (changed) { log('자세: ' + STATE_TEXT[state] + ' (' + (source === 'pose' ? 'AI' : '수동') + ')'); send(); }
 }
 
-// ---- 수동 테스트 (모델·카메라 없이 동작) ----
-function manual(state) { if (mode === 'manual') setPosture(state, 'manual', '', 1); }
-$('bGood').onclick = () => manual('good');
-$('bBad').onclick = () => manual('bad');
+// ---- 수동 테스트 (설정 화면, 모델·카메라 없이 동작) ----
+function manual(k) { if (mode === 'manual') setPosture(CLASS_MAP[k].state, 'manual', k, 1); }
+$('b1').onclick = () => manual('1');
+$('b2').onclick = () => manual('2');
+$('b3').onclick = () => manual('3');
 addEventListener('keydown', e => {
-  if (e.target.tagName === 'INPUT') return;
-  const k = e.key.toLowerCase();
-  if (k === 'g') manual('good');
-  if (k === 'b') manual('bad');
+  if (e.target.matches('input[type=text], select, textarea')) return;
+  if (CLASS_MAP[e.key]) manual(e.key);
 });
 
-// ---- AI 자동 (티처블 머신 포즈 모델) ----
-// 포즈 모델은 카메라 영상을 PoseNet으로 관절 좌표로 바꾼 뒤 그 좌표를 분류해요.
-// (ml5 이미지 분류기는 포즈 모델을 읽지 못해서 티처블 머신 포즈 라이브러리를 써요)
-
-// 클래스 이름에서 숫자만 뽑아 1·2·3에 연결해요 ("1", "Class 1", "1 " 모두 가능)
-function classKey(label) { return (String(label).match(/\d+/) || [''])[0]; }
-
-function onResult(top) {
-  if (top.confidence < +$('conf').value) return;
-  const key = classKey(top.label);
-  const c = CLASS_MAP[key];
-  if (c) setPosture(c.state, 'pose', key, top.confidence);
-  // 1·2·3 이외의 클래스는 무시해요
+function setMode(m) {
+  mode = m;
+  document.querySelector('input[name=mode][value=' + m + ']').checked = true;
+  ['b1', 'b2', 'b3'].forEach(id => { $(id).disabled = m !== 'manual'; });
+  if (m === 'manual') setPosture('good', 'manual', '1', 1);
+  else { cur = {state: null, source: 'none', label: '', conf: 0}; render(); }   // 다음 AI 판정부터 반영
 }
+document.querySelectorAll('input[name=mode]').forEach(r => r.addEventListener('change', () => setMode(r.value)));
 
-// 어떤 연산 방식(webgl/cpu 등)으로 모델이 돌아가는지 확인용
+// ---- AI 자동 (티처블 머신 포즈 모델) ----
+// IR 센서와 관계없이 카메라가 켜져 있는 동안 계속 판정해요.
+// 포즈 모델은 카메라 영상을 PoseNet으로 관절 좌표로 바꾼 뒤 그 좌표를 분류해요.
 function backendName() {
   try { return tf.getBackend(); } catch (e) { return '확인 불가'; }
 }
 
 // 판정이 한동안 안 나오면 알려줘요 (분류가 느리거나 멈춘 경우)
-let lastTick = 0;
 setInterval(() => {
-  if (mode === 'ai' && classifier && lastTick && performance.now() - lastTick > 5000)
-    $('live').textContent = '판정이 ' + Math.round((performance.now() - lastTick) / 1000) + '초째 안 나와요 (모델 분류가 느리거나 멈춤)';
+  if (camOn && classifier && lastTick && performance.now() - lastTick > 5000) {
+    const sec = Math.round((performance.now() - lastTick) / 1000);
+    $('live').textContent = '판정이 ' + sec + '초째 안 나와요 (모델 분류가 느리거나 멈춤)';
+    $('meta').textContent = 'AI 판정이 ' + sec + '초째 멈춰 있어요';
+  }
 }, 2000);
 
-let frames = 0, lastErr = '';
+function showBars(res) {
+  const by = {};
+  res.forEach(r => { const k = classKey(r.label); if (CLASS_MAP[k]) by[k] = r.confidence; });
+  document.querySelectorAll('.bar').forEach(row => {
+    const v = by[row.dataset.k];
+    row.querySelector('b').style.width = v == null ? '0' : Math.round(v * 100) + '%';
+    row.querySelector('em').textContent = v == null ? '-' : Math.round(v * 100) + '%';
+  });
+}
+
+function onResult(top) {
+  if (mode !== 'ai' || top.confidence < +$('conf').value) return;
+  const key = classKey(top.label), c = CLASS_MAP[key];
+  if (c) setPosture(c.state, 'pose', key, top.confidence);
+  // 1·2·3 이외의 클래스는 무시해요
+}
 
 // 분류 결과를 화면에 표시하고 자세 상태에 반영해요
 function showResults(res) {
@@ -254,24 +404,20 @@ function showResults(res) {
   const nowT = performance.now();
   const gap = lastTick ? Math.round(nowT - lastTick) : 0;   // 직전 판정 이후 걸린 시간
   lastTick = nowT;
-  if (res && res.length) {
-    const thr = +$('conf').value;
-    let note = '';
-    if (res[0].confidence < thr) note = '  → 확신도 ' + thr.toFixed(2) + ' 미만이라 무시';
-    else if (!CLASS_MAP[classKey(res[0].label)]) note = '  → 1·2·3 클래스가 아니라 무시 (클래스 이름 확인)';
-    $('live').textContent = '[포즈] 실시간 판정 #' + frames + ': '
-      + res.map(r => r.label + ' ' + Math.round(r.confidence * 100) + '%').join(' · ') + '  (' + gap + 'ms)' + note;
-    onResult(res[0]);
-  } else {
-    $('live').textContent = '[포즈] 실시간 판정 #' + frames + ': 결과 없음';
-  }
+  if (!res || !res.length) { $('live').textContent = '실시간 판정 #' + frames + ': 결과 없음'; return; }
+  showBars(res);
+  const thr = +$('conf').value;
+  let note = '';
+  if (mode === 'manual') note = '  → 수동 테스트 중이라 반영하지 않음';
+  else if (res[0].confidence < thr) note = '  → 확신도 ' + thr.toFixed(2) + ' 미만이라 무시';
+  else if (!CLASS_MAP[classKey(res[0].label)]) note = '  → 1·2·3 클래스가 아니라 무시 (클래스 이름 확인)';
+  $('live').textContent = '실시간 판정 #' + frames + ': '
+    + res.map(r => r.label + ' ' + Math.round(r.confidence * 100) + '%').join(' · ') + '  (' + gap + 'ms)' + note;
+  onResult(res[0]);
 }
 
 // 카메라 한 장면을 가운데 기준 정사각형으로 잘라 200x200 캔버스에 그려요.
 // 티처블 머신 웹캠과 같은 방식이고, 전면 카메라는 좌우 반전해요. 이 캔버스가 화면 미리보기도 돼요.
-const view = $('view');
-const vx = view.getContext('2d');
-let flipInput = true;
 function grabFrame() {
   const vw = video.videoWidth, vh = video.videoHeight, s = Math.min(vw, vh);
   vx.save();
@@ -283,7 +429,7 @@ function grabFrame() {
 async function loop() {
   if (looping) return;
   looping = true;
-  while (mode === 'ai' && classifier) {
+  while (camOn && classifier) {
     if (video.readyState >= 2 && video.videoWidth) {
       try {
         grabFrame();
@@ -310,55 +456,100 @@ async function loop() {
   looping = false;
 }
 
-function setMode(m) {
-  mode = m;
-  document.querySelector('input[name=mode][value=' + m + ']').checked = true;
-  $('bGood').disabled = $('bBad').disabled = (m === 'ai');
-  lastTick = performance.now();
-  if (m === 'ai') loop();
+// ---- 카메라 켜기/끄기 (페이지를 열면 자동으로 켜져요) ----
+function camMsg(text, showBtn) {
+  $('camHint').hidden = false;
+  $('camMsg').textContent = text;
+  $('camBtn').hidden = !showBtn;
 }
-document.querySelectorAll('input[name=mode]').forEach(r => r.addEventListener('change', () => {
-  if (r.value === 'ai' && !classifier) {
-    log('먼저 [카메라·모델 시작]을 눌러 주세요. 모델이 없으면 수동 테스트를 쓰세요.');
-    setMode('manual'); return;
-  }
-  setMode(r.value);
-}));
 
-$('start').onclick = async () => {
-  let url = ($('model').value || '').trim();
-  if (!url) { log('모델 주소가 비어 있어요 → 수동 테스트로 확인하세요.'); return; }
-  if (!/model\.json$/.test(url)) url = url.replace(/\/?$/, '/') + 'model.json';
-  const metaUrl = url.replace(/model\.json$/, 'metadata.json');
-  if (typeof tmPose === 'undefined') { log('티처블 머신 포즈 라이브러리를 불러오지 못했어요(인터넷 확인) → 수동 테스트만 가능해요.'); return; }
-  saveCfg();
+async function startCamera() {
+  if (starting) return;
+  starting = true;
+  stopCamera(false);
   try {
-    if (video.srcObject) video.srcObject.getTracks().forEach(t => t.stop());
-    const facing = $('cam') ? $('cam').value : 'user';
+    let url = ($('model').value || '').trim();
+    if (!url) throw new Error('모델 주소가 비어 있어요 (설정에서 입력하거나 수동 테스트를 쓰세요)');
+    if (!/model\.json$/.test(url)) url = url.replace(/\/?$/, '/') + 'model.json';
+    if (typeof tmPose === 'undefined') throw new Error('티처블 머신 라이브러리를 불러오지 못했어요 (인터넷 연결 확인)');
+    saveCfg();
+    camMsg('카메라를 켜는 중…', false);
+    const facing = $('cam').value || 'user';
     flipInput = facing === 'user';
     const stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: facing, width: {ideal: 320}, height: {ideal: 240}}});
     video.style.transform = flipInput ? 'scaleX(-1)' : 'none';
-    video.srcObject = stream; await video.play();
+    video.srcObject = stream;
+    await video.play();
+    camOn = true;
+    keepAwake();
+    if (!classifier || modelUrl !== url) {
+      camMsg('AI 모델을 불러오는 중…', false);
+      classifier = null;
+      const t0 = performance.now();
+      classifier = await tmPose.load(url, url.replace(/model\.json$/, 'metadata.json'));
+      modelUrl = url;
+      let labels = '';
+      try { labels = ' · 클래스: ' + classifier.getClassLabels().join(', '); } catch (e) {}
+      log('모델 준비 완료 (' + ((performance.now() - t0) / 1000).toFixed(1) + '초, 연산 방식: ' + backendName() + ')' + labels);
+    }
+    if (!camOn) return;           // 불러오는 사이 카메라를 끈 경우
     $('camHint').hidden = true;
     view.hidden = false;
-    if (typeof keepAwake === 'function') keepAwake();
-    const t0 = performance.now();
-    log('모델을 불러오는 중…');
-    classifier = await tmPose.load(url, metaUrl);
-    let labels = '';
-    try { labels = ' · 클래스: ' + classifier.getClassLabels().join(', '); } catch (e) {}
-    log('모델 준비 완료 (' + ((performance.now() - t0) / 1000).toFixed(1) + '초, 연산 방식: ' + backendName() + ')' + labels + ' → AI 자동 모드');
-    setMode('ai');
+    lastTick = performance.now();
+    loop();
   } catch (e) {
-    classifier = null;
-    log('시작 실패: ' + (e.message || e) + ' → 수동 테스트 유지');
-    setMode('manual');
+    const m = e && e.name === 'NotAllowedError' ? '카메라 권한이 거부됐어요 (브라우저·앱 권한 확인)'
+      : e && e.name === 'NotFoundError' ? '카메라를 찾지 못했어요'
+      : (e && e.message) || String(e);
+    stopCamera(false);
+    camMsg('시작하지 못했어요: ' + m, true);
+    log('시작 실패: ' + m);
+  } finally {
+    starting = false;
+    render();
   }
-};
+}
+
+function stopCamera(byUser) {
+  camOn = false;
+  if (video.srcObject) { video.srcObject.getTracks().forEach(t => t.stop()); video.srcObject = null; }
+  view.hidden = true;
+  if (wake) { wake.release().catch(() => {}); wake = null; }
+  if (byUser) { camMsg('카메라가 꺼져 있어요', true); log('카메라 끔'); }
+  render();
+}
+$('camBtn').onclick = () => startCamera();
+$('restart').onclick = () => startCamera();
+$('stop').onclick = () => stopCamera(true);
+$('cam').addEventListener('change', () => { if (camOn) startCamera(); });
+
+// 화면 꺼짐 방지 (지원하는 브라우저에서만 동작, 화면이 다시 보이면 재요청)
+let wake = null;
+async function keepAwake() {
+  if (!('wakeLock' in navigator)) return;
+  try {
+    wake = await navigator.wakeLock.request('screen');
+    wake.addEventListener('release', () => { wake = null; });
+  } catch (e) { log('화면 꺼짐 방지 실패: ' + e.message); }
+}
+// 앱을 다시 열었을 때 카메라가 멈춰 있으면 자동으로 다시 켜요
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  const tr = video.srcObject && video.srcObject.getVideoTracks()[0];
+  if (camOn && (!tr || tr.readyState === 'ended')) { log('카메라가 멈춰서 다시 켜요'); startCamera(); }
+  else if (camOn && !wake) keepAwake();
+});
+
+// PWA: 앱 설치용 서비스 워커 (웹 주소로 열었을 때만)
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
 
 render();
-setMode('manual');
-getToken();   // 열자마자 자동 로그인
+tick();
+setInterval(tick, 1000);
+pollDash();          // 열자마자 자동 로그인 + 센서 정보 읽기
+startCamera();       // 열자마자 카메라·모델 시작 (자세 감지는 IR 센서와 관계없이 계속 동작)
 </script>
 </body>
 </html>
