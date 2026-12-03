@@ -1,6 +1,7 @@
 # ESP32 #1 - 센서 파트 (MicroPython / Thonny)
 # 역할: 조도·온도·IR(착석) 읽기, 버튼으로 시스템 켜기/끄기, 앉아서 공부한 시간 측정
 #       -> BLE 연결로 ESP32 #2에 전달, WiFi로 Firebase에 업로드
+#       + Firebase에서 자세 결과를 읽어 BLE로 ESP32 #2에 전달 (ESP32 #2는 WiFi를 쓰지 않아요)
 #
 # 상태 3단계
 #   OFF   : 버튼으로 끈 상태. 사람이 앉아도 작동하지 않아요 (공부 시간도 세지 않음)
@@ -52,6 +53,8 @@ LED_PIN = 2           # 보드 내장 LED: ON=켜짐, READY=깜빡임, OFF=꺼�
 SENSOR_PERIOD_MS = 2000   # 조도·온도 읽기 주기
 BLE_PERIOD_MS = 1000      # ESP32 #2로 보내는 주기 (상태가 바뀌면 바로 보냄)
 UPLOAD_PERIOD_MS = 5000   # Firebase 업로드 주기 (상태가 바뀌면 바로 올림)
+POSTURE_PERIOD_MS = 2000  # ON일 때 Firebase에서 자세를 읽어 ESP32 #2로 넘기는 주기
+CAM_TIMEOUT_MS = 15000    # 자세가 이 시간 동안 갱신되지 않으면 카메라(앱) 꺼짐으로 봐요
 WIFI_RETRY_MS = 20000     # WiFi가 안 되면 이 간격으로 다시 연결 시도
 HTTP_TIMEOUT = 5          # Firebase 요청 제한 시간(초)
 TZ_HOURS = 9              # 한국 시간(UTC+9). 날짜 폴더 이름의 기준이에요 (HTML과 같아야 함)
@@ -232,9 +235,12 @@ def ensure_token():
     return sign_in()
 
 
+fb_ok_ms = None     # 마지막으로 Firebase 요청이 성공한 시각 (ESP32 #2 화면에 연결 상태로 보내요)
+
+
 def fb(method, path, obj=None):
     # Firebase 요청. 보냈으면 (HTTP 코드, 응답), 못 보냈으면 (None, None)
-    global id_token
+    global id_token, fb_ok_ms
     body = None if obj is None else json.dumps(obj)
     for _ in range(2):
         if not wlan.isconnected() or not ensure_token():
@@ -248,6 +254,8 @@ def fb(method, path, obj=None):
             print("DB 거부 HTTP", code, "-> 보안 규칙/로그인 확인")
             id_token = None            # 한 번 다시 로그인해서 재시도
             continue
+        if code == 200:
+            fb_ok_ms = time.ticks_ms()
         return code, text
     return None, None
 
@@ -290,6 +298,48 @@ def upload(light, temp, ir, state):
     if code is not None and code != 200:
         print("업로드 실패 HTTP", code)
     return code == 200
+
+
+# ===== 자세: Firebase에서 읽어 ESP32 #2에 BLE로 넘겨줘요 =====
+POSE_CODE = {"good": 1, "turtle": 2, "bad": 3}     # 0 = 아직 모름
+POSE_NAME = ("-", "good", "turtle", "bad")
+posture_code = 0
+last_beat = None
+beat_seen = False
+last_beat_ms = None
+
+
+def poll_posture():
+    # 앱이 2초마다 올리는 /seat/posture 를 읽어요. beat 값이 바뀌면 앱 카메라가 살아 있는 거예요
+    global posture_code, last_beat, beat_seen, last_beat_ms
+    code, text = fb("GET", "/seat/posture")
+    if code != 200:
+        return
+    try:
+        d = json.loads(text)
+    except ValueError:
+        return
+    if not isinstance(d, dict):
+        return
+    posture_code = POSE_CODE.get(d.get("state"), 0)
+    beat = d.get("beat")
+    if beat_seen and beat != last_beat:
+        last_beat_ms = time.ticks_ms()
+    last_beat = beat
+    beat_seen = True
+
+
+def link_flags(wifi):
+    # ESP32 #2 화면용 연결 상태: 1 = WiFi, 2 = Firebase 정상, 4 = 자세가 최근 갱신됨(카메라 켜짐)
+    now = time.ticks_ms()
+    f = 0
+    if wifi:
+        f |= 1
+        if fb_ok_ms is not None and time.ticks_diff(now, fb_ok_ms) < 15000:
+            f |= 2
+            if last_beat_ms is not None and time.ticks_diff(now, last_beat_ms) < CAM_TIMEOUT_MS:
+                f |= 4
+    return f
 
 
 # ===== BLE: ESP32 #2가 연결해 오면 1초마다 값을 보내줘요 (이 보드는 "주변기기" 역할) =====
@@ -336,12 +386,13 @@ def ble_irq(event, data):
 ble.irq(ble_irq)
 
 
-def ble_send(light, temp, ir, state, study):
-    # 보내는 값 11바이트: 조도(2) 온도x10(2) IR(1) 상태(1) 오늘 공부 초(4) 순번(1)
+def ble_send(light, temp, ir, state, study, wifi):
+    # 보내는 값 13바이트: 조도(2) 온도x10(2) IR(1) 상태(1) 오늘 공부 초(4) 순번(1) 자세(1) 연결 상태(1)
     global seq
     seq = (seq + 1) & 0xFF
     t10 = -999 if temp is None else int(temp * 10)    # -999 = 온도 없음
-    data = struct.pack("<HhBBIB", light, t10, 1 if ir else 0, state, study, seq)
+    data = struct.pack("<HhBBIBBB", light, t10, 1 if ir else 0, state, study, seq,
+                       posture_code, link_flags(wifi))
     try:
         ble.gatts_write(h_data, data)
         for c in tuple(conns):
@@ -362,6 +413,7 @@ def main():
     last_seen = time.ticks_ms()
     state = None
     prev = last_sense = last_ble = last_up = time.ticks_ms()
+    last_pose = time.ticks_add(prev, -POSTURE_PERIOD_MS)
     wifi_was = False
     next_ntp = None
     next_load = None
@@ -440,24 +492,32 @@ def main():
             t = read_temp()
             if t is not None:
                 temp = t
-            print("[%s] IR=%d light=%d temp=%s 공부=%s WiFi=%s BLE=%s" % (
+            print("[%s] IR=%d light=%d temp=%s 공부=%s 자세=%s WiFi=%s BLE=%s" % (
                 STATE_NAME[state].upper(), 1 if raw else 0, light, temp, hms(study_sec()),
-                "O" if wifi else "X", "연결" if conns else "대기"))
+                POSE_NAME[posture_code], "O" if wifi else "X", "연결" if conns else "대기"))
 
-        # 7) BLE 전송
-        if force or time.ticks_diff(now, last_ble) >= BLE_PERIOD_MS:
+        # 7) 자세 읽기: ON일 때만 Firebase에서 읽어 ESP32 #2로 넘겨요
+        pose_changed = False
+        if wifi and state == ON and time.ticks_diff(now, last_pose) >= POSTURE_PERIOD_MS:
+            last_pose = now
+            before = posture_code
+            poll_posture()
+            pose_changed = posture_code != before      # 자세가 바뀌면 바로 보내요
+
+        # 8) BLE 전송 (ESP32 #2가 쓰는 값은 모두 여기로 가요)
+        if force or pose_changed or time.ticks_diff(now, last_ble) >= BLE_PERIOD_MS:
             last_ble = now
-            ble_send(light, temp, raw, state, study_sec())
+            ble_send(light, temp, raw, state, study_sec(), wifi)
         if not conns and time.ticks_diff(now, last_adv) >= 30000:
             advertise()        # 혹시 광고가 멈췄을 때를 대비해 30초마다 다시 시작
 
-        # 8) Firebase 업로드
+        # 9) Firebase 업로드
         if wifi and (force or time.ticks_diff(now, last_up) >= UPLOAD_PERIOD_MS):
             last_up = now
             upload(light, temp, raw, state)
         force = False
 
-        # 9) 보드 LED로 상태 표시
+        # 10) 보드 LED로 상태 표시
         if state == ON:
             led.value(1)
         elif state == READY:

@@ -1,6 +1,6 @@
 # ESP32 #2 - 액추에이터·상태 판단 파트 (MicroPython / Thonny)
-# 역할: ESP32 #1에 BLE로 연결해 조도·온도·IR·상태·오늘 공부 시간을 받고,
-#       Firebase에서 자세 결과를 읽어서
+# 역할: ESP32 #1에 BLE로 연결해서 필요한 값을 모두 받아요. WiFi와 Firebase는 쓰지 않아요.
+#       받는 값: 조도, 온도, IR, 상태, 오늘 공부 시간, 자세 결과, ESP32 #1의 연결 상태
 #       조도 -> 네오픽셀 전등, 온도·공부 시간 -> OLED, 자세 -> OLED 알림 + 버저 멜로디
 #
 # 상태(ESP32 #1이 정해서 보내줘요)
@@ -8,34 +8,19 @@
 #   READY : 자리에 사람이 없음 -> 전등 끔, 자세 알림 없음
 #   ON    : 앉아 있음 -> 조도에 따라 전등, 잘못된 자세가 이어지면 알림
 #
-# WiFi가 없어도 BLE로 받는 기능(전등, 온도·공부 시간·상태 표시)은 계속 동작해요.
-#   (자세 결과는 Firebase에서 읽기 때문에 자세 알림만 WiFi가 필요해요)
-# BLE가 끊겨도 자세는 WiFi로 계속 읽어서 OLED에 보여줘요.
-#   (OFF/자리 비움인지 알 수 없어서 전등·자세 알림은 BLE가 다시 연결될 때까지 쉬어요)
+# 자세 결과는 앱 -> Firebase -> ESP32 #1 -> BLE 순서로 와요.
+# BLE가 끊기면 받을 값이 없어서 전등·자세 알림은 다시 연결될 때까지 쉬어요.
 # 준비물: Thonny > 도구 > 패키지 관리 에서 "micropython-ssd1306" 설치 (ssd1306.py)
 # 참고: 기본 OLED 글꼴은 영문/숫자만 표시돼서 화면 문구는 영어로 썼어요.
 
-import time, json, struct, gc
-import network, bluetooth
+import time, struct
+import bluetooth
 from machine import Pin, I2C, PWM
 from micropython import const
 import neopixel
 import ssd1306
-try:
-    import urequests as requests
-except ImportError:
-    import requests
 
 # ===== 설정 (본인 환경에 맞게 수정) =====
-WIFI_SSID = "와이파이이름"
-WIFI_PASS = "와이파이비밀번호"
-DB_URL = "https://posturemanage-default-rtdb.firebaseio.com"  # 끝에 / 없이
-
-# Firebase 로그인 (Authentication > 이메일/비밀번호)
-API_KEY = "AIzaSyBKVTyS6sXuoib_CTjkBjpqEvm2HQ1PWg8"   # 콘솔 > 프로젝트 설정(톱니바퀴) > 일반 > "웹 API 키"
-AUTH_EMAIL = "esp32_2_test@gmail.com"
-AUTH_PASS = "esp32_2_test@gmail.com"
-
 OLED_SCL, OLED_SDA = 22, 21
 NP_PIN, NP_COUNT = 5, 12
 LED_COLOR = (255, 190, 110)     # 전등 색 (따뜻한 흰색)
@@ -58,13 +43,10 @@ TEMP_MIN, TEMP_MAX = 20.0, 26.0 # 적정 온도 범위(℃) - 직접 정하세�
 BAD_SECONDS = 5                 # 바르지 않은 자세가 이 시간 이상 이어지면 알림 (멜로디는 한 번만)
 ALERT_POSTURES = ("turtle", "bad")   # 알림 대상: 거북목, 잘못된 자세 (잘못된 자세만 원하면 ("bad",))
 LINK_TIMEOUT_MS = 15000         # BLE 값이 이 시간 동안 안 오면 센서 끊김으로 처리
-CAM_TIMEOUT_MS = 15000          # 자세 데이터가 이 시간 동안 갱신 안 되면 카메라 꺼짐으로 처리
-POSTURE_PERIOD_MS = 2000
-WIFI_RETRY_MS = 20000           # WiFi가 안 되면 이 간격으로 다시 연결 시도
-HTTP_TIMEOUT = 5                # Firebase 요청 제한 시간(초)
 
 OFF, READY, ON = 0, 1, 2
 STATE_TXT = ("OFF", "READY", "ON")
+POSE_NAMES = (None, "good", "turtle", "bad")     # ESP32 #1이 보내는 자세 번호 (0 = 아직 모름)
 POSE_TXT = {"good": "GOOD", "turtle": "TURTLE NECK", "bad": "BAD"}
 ALERT_TXT = {"turtle": "FIX YOUR NECK!", "bad": "SIT UP STRAIGHT!"}
 
@@ -286,7 +268,7 @@ class Link:
                     print("BLE 재시작 실패:", e)
             self._reset("scan")
             try:
-                self.ble.gap_scan(8000, 100000, 50000)   # 8초 동안 찾기 (WiFi와 같이 쓰려고 절반만 듣기)
+                self.ble.gap_scan(8000, 30000, 30000)    # 8초 동안 찾기 (WiFi를 안 써서 계속 들어요)
             except OSError as e:
                 print("BLE 검색 시작 실패:", e)
                 self._reset("idle")
@@ -306,159 +288,39 @@ class Link:
 
 
 def decode(b):
-    # ESP32 #1이 보낸 11바이트 -> (조도, 온도, IR, 상태, 오늘 공부 초)
+    # ESP32 #1이 보낸 13바이트 -> (조도, 온도, IR, 상태, 오늘 공부 초, 자세 번호, 연결 상태)
     if b is None or len(b) < 11:
         return None
     light, t10, ir, st, study, _ = struct.unpack("<HhBBIB", b[:11])
-    return light, (None if t10 == -999 else t10 / 10), ir, st, study
-
-
-# ===== WiFi (기다리지 않는 방식: 연결이 안 돼도 다른 기능은 계속 돌아가요) =====
-wlan = network.WLAN(network.STA_IF)
-wlan.active(True)
-_wifi_try = None
-
-
-def wifi_service():
-    global _wifi_try
-    if wlan.isconnected():
-        return True
-    now = time.ticks_ms()
-    if _wifi_try is None or time.ticks_diff(now, _wifi_try) >= WIFI_RETRY_MS:
-        _wifi_try = now
-        try:
-            wlan.disconnect()
-        except Exception:
-            pass
-        try:
-            wlan.connect(WIFI_SSID, WIFI_PASS)
-            print("WiFi 연결 시도:", WIFI_SSID)
-        except Exception as e:
-            print("WiFi 연결 시도 실패:", e)
-    return False
-
-
-# ===== Firebase: 자세 결과 읽기 =====
-_timeout_ok = True
-
-
-def http(method, url, body=None):
-    # (HTTP 코드, 응답 글자)를 돌려줘요
-    global _timeout_ok
-    gc.collect()
-    kw = {}
-    if body is not None:
-        kw["data"] = body
-        kw["headers"] = {"Content-Type": "application/json"}
-    if _timeout_ok:
-        try:
-            r = requests.request(method, url, timeout=HTTP_TIMEOUT, **kw)
-        except TypeError:          # 오래된 urequests는 timeout을 몰라요
-            _timeout_ok = False
-            r = requests.request(method, url, **kw)
-    else:
-        r = requests.request(method, url, **kw)
-    try:
-        return r.status_code, r.text
-    finally:
-        r.close()
-
-
-# ----- Firebase 로그인: 이메일/비밀번호로 토큰(idToken)을 받아 요청마다 ?auth= 로 붙여요 -----
-id_token = None
-token_expire_ms = 0
-next_login_ms = None
-
-
-def sign_in():
-    global id_token, token_expire_ms, next_login_ms
-    next_login_ms = time.ticks_add(time.ticks_ms(), 30000)   # 실패하면 30초 뒤에 다시 시도
-    url = "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=" + API_KEY
-    body = json.dumps({"email": AUTH_EMAIL, "password": AUTH_PASS, "returnSecureToken": True})
-    try:
-        code, text = http("POST", url, body)
-        d = json.loads(text)
-    except Exception as e:
-        print("로그인 요청 실패:", e)
-        return False
-    if "idToken" in d:
-        id_token = d["idToken"]
-        # 토큰은 보통 1시간 유효해요. 만료 5분 전에 다시 로그인해요.
-        token_expire_ms = time.ticks_add(time.ticks_ms(), (int(d.get("expiresIn", "3600")) - 300) * 1000)
-        print("Firebase 로그인 OK")
-        return True
-    print("Firebase 로그인 실패:", d.get("error", {}).get("message", "HTTP %d" % code))
-    id_token = None
-    return False
-
-
-def ensure_token():
-    now = time.ticks_ms()
-    if id_token is not None and time.ticks_diff(now, token_expire_ms) < 0:
-        return True
-    if next_login_ms is not None and time.ticks_diff(now, next_login_ms) < 0:
-        return False
-    return sign_in()
-
-
-posture = "good"        # "good"(좋은 자세) / "turtle"(거북목) / "bad"(잘못된 자세)
-last_beat = None
-beat_seen = False
-last_beat_ms = None
-
-
-def poll_posture():
-    global posture, last_beat, beat_seen, last_beat_ms, id_token
-    if not ensure_token():
-        return
-    try:
-        code, text = http("GET", DB_URL + "/seat/posture.json?auth=" + id_token)
-    except Exception as e:
-        print("자세 읽기 실패:", e)
-        return
-    if code in (401, 403):
-        print("DB 거부 HTTP", code, "-> 보안 규칙/로그인 확인")
-        id_token = None             # 다음 주기에 다시 로그인
-        return
-    if code != 200:
-        print("자세 읽기 실패 HTTP", code)
-        return
-    try:
-        d = json.loads(text)
-    except ValueError:
-        return
-    if not isinstance(d, dict):
-        return
-    posture = d.get("state", "good")
-    beat = d.get("beat")
-    if beat_seen and beat != last_beat:     # beat 값이 바뀌면 카메라 화면이 살아 있는 거예요
-        last_beat_ms = time.ticks_ms()
-    last_beat = beat
-    beat_seen = True
+    pose, flags = (b[11], b[12]) if len(b) >= 13 else (0, 0)    # 11바이트 = 예전 ESP32 #1 코드
+    return light, (None if t10 == -999 else t10 / 10), ir, st, study, pose, flags
 
 
 # ===== 화면 =====
-def pose_line(wifi, cam_ok):
-    # 자세는 Firebase(WiFi)에서 읽어요. BLE 연결과는 관계없어요
-    if not wifi:
-        return "Pose NO WIFI"
-    if not cam_ok:
-        return "Pose NO CAM"
-    return "Pose " + POSE_TXT.get(posture, str(posture).upper())
+def pose_line(flags, posture):
+    # 자세는 ESP32 #1이 Firebase에서 읽어 보내줘요. 못 받는 이유를 보여줘요
+    if not flags & 1:
+        return "Pose NO WIFI"         # ESP32 #1이 WiFi에 연결되지 않음
+    if not flags & 2:
+        return "Pose NO FIREBASE"     # ESP32 #1이 Firebase에 접속하지 못함
+    if not flags & 4 or posture is None:
+        return "Pose NO CAM"          # 앱 카메라가 꺼졌거나 자세가 15초 넘게 갱신되지 않음
+    return "Pose " + POSE_TXT.get(posture, posture.upper())
 
 
-def screen(link, link_ok, wifi, light, lamp_on, temp, ir, st, study, cam_ok, alert):
+def screen(link, link_ok, light, lamp_on, temp, ir, st, study, flags, posture, alert):
     name = STATE_TXT[st] if link_ok and st in (OFF, READY, ON) else "----"
     top = "%-5s IR:%s %s %s" % (name, ir if link_ok and ir is not None else "-",
-                               "B" if link_ok else "-", "W" if wifi else "-")      # B=BLE, W=WiFi
+                               "B" if link_ok else "-",
+                               "W" if link_ok and flags & 1 else "-")    # B=BLE, W=ESP32 #1의 WiFi
     if not link_ok:
-        # BLE가 끊겨도 자세는 계속 보여줘요 (알림·멜로디는 ESP32 #1에서 ON 상태를 받아야 울려요)
-        return [top, "Sensor LOST", "BLE: " + link.st, "", pose_line(wifi, cam_ok), ""]
+        return [top, "Sensor LOST", "BLE: " + link.st, "", "", ""]
     tline = "Temp %sC %s" % (("%.1f" % temp) if temp is not None else "--", temp_status(temp))
     lline = "Light %s %s" % (light if light is not None else "--", "ON" if lamp_on else "OFF")
     sline = "Study " + (hms(study) if study is not None else "--:--:--")
     if st == ON:
-        return [top, tline, lline, sline, pose_line(wifi, cam_ok), ALERT_TXT.get(posture, "") if alert else ""]
+        return [top, tline, lline, sline, pose_line(flags, posture),
+                ALERT_TXT.get(posture, "") if alert else ""]
     if st == READY:
         return [top, tline, lline, sline, "", "Please sit down"]
     return [top, tline, lline, sline, "", "Press button"]
@@ -468,44 +330,39 @@ def screen(link, link_ok, wifi, light, lamp_on, temp, ir, st, study, cam_ok, ale
 def main():
     show(["SEAT MONITOR", "Starting...", "", "", "", ""])
     set_lamp(False)
+    print("ESP32 #2 시작 (WiFi 없이 ESP32 #1과 BLE로만 통신해요)")
     link = Link()
     light = temp = ir = study = None
     st = OFF
+    pose = flags = 0
     seen = None
+    old_warned = False
     lamp_on = False
     bad_since = None
     alerted = False
-    last_poll = time.ticks_add(time.ticks_ms(), -POSTURE_PERIOD_MS)
-    wifi_was = False
 
     while True:
         now = time.ticks_ms()
-        wifi = wifi_service()
-        if wifi != wifi_was:
-            wifi_was = wifi
-            print("WiFi 연결됨: " + wlan.ifconfig()[0] if wifi else "WiFi 끊김 (BLE 기능은 계속 동작)")
         link.service(now)
 
-        # 1) 센서 값 갱신 (BLE)
+        # 1) ESP32 #1에서 받은 값 (BLE)
         if link.data is not None and link.data is not seen:
             seen = link.data
             v = decode(seen)
             if v:
-                light, temp, ir, st, study = v
+                light, temp, ir, st, study, pose, flags = v
+                if len(seen) < 13 and not old_warned:
+                    old_warned = True
+                    print("ESP32 #1 코드가 예전 버전이에요 -> 새 esp32_1_sensor.py를 올려 주세요")
         link_ok = (link.st == "ready" and link.rx_ms is not None
                    and time.ticks_diff(now, link.rx_ms) < LINK_TIMEOUT_MS)
+        posture = POSE_NAMES[pose] if pose < len(POSE_NAMES) else None
+        cam_ok = link_ok and flags & 4
 
-        # 2) 자세 값 갱신 (Firebase, WiFi 있을 때만)
-        if wifi and time.ticks_diff(now, last_poll) >= POSTURE_PERIOD_MS:
-            last_poll = now
-            poll_posture()
-            now = time.ticks_ms()
-        cam_ok = wifi and last_beat_ms is not None and time.ticks_diff(now, last_beat_ms) < CAM_TIMEOUT_MS
-
-        # 3) 작동 여부: ESP32 #1과 연결돼 있고 상태가 ON일 때만 작동
+        # 2) 작동 여부: ESP32 #1과 연결돼 있고 상태가 ON일 때만 작동
         active = link_ok and st == ON
 
-        # 4) 조도 -> 전등 (히스테리시스)
+        # 3) 조도 -> 전등 (히스테리시스)
         if active and light is not None:
             if not lamp_on and light < LIGHT_ON_BELOW:
                 lamp_on = True
@@ -517,7 +374,7 @@ def main():
             lamp_on = False
             set_lamp(False)
 
-        # 5) 자세: 거북목/잘못된 자세가 BAD_SECONDS 이상 이어지면 알림 (멜로디는 한 번만)
+        # 4) 자세: 거북목/잘못된 자세가 BAD_SECONDS 이상 이어지면 알림 (멜로디는 한 번만)
         wrong = active and cam_ok and posture in ALERT_POSTURES
         if wrong:
             if bad_since is None:
@@ -527,10 +384,10 @@ def main():
             alerted = False          # 자세가 좋아지면 다음 알림을 준비
         alert = wrong and time.ticks_diff(now, bad_since) >= BAD_SECONDS * 1000
 
-        # 6) OLED
-        show(screen(link, link_ok, wifi, light, lamp_on, temp, ir, st, study, cam_ok, alert))
+        # 5) OLED
+        show(screen(link, link_ok, light, lamp_on, temp, ir, st, study, flags, posture, alert))
 
-        # 7) 버저: 알림이 시작될 때 멜로디 1회
+        # 6) 버저: 알림이 시작될 때 멜로디 1회
         if alert and not alerted:
             alerted = True
             print("자세 알림:", posture)
