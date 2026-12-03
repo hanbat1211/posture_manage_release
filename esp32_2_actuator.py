@@ -36,9 +36,10 @@ DEVICE_NAME = b"SEAT1"          # ESP32 #1 파일의 DEVICE_NAME 과 같아야 �
 SVC_UUID = bluetooth.UUID("6f1c0001-2b7d-4e8a-9c3f-5a4b3c2d1e0f")
 CHR_UUID = bluetooth.UUID("6f1c0002-2b7d-4e8a-9c3f-5a4b3c2d1e0f")
 
-LIGHT_ON_BELOW = 1200           # 밝기 값이 이 값보다 작으면 전등 켬
-LIGHT_OFF_ABOVE = 1600          # 이 값보다 크면 전등 끔 (두 값을 다르게 두면 깜빡임 방지)
-                                # 조도 센서 회로가 반대(밝을수록 값이 작음)라면 부등호를 반대로 바꾸세요
+# 조도 센서 값: 밝을수록 작고, 어두울수록 커요
+LIGHT_ON_ABOVE = 2500           # 앉아 있고(ON) 조도 값이 이보다 크면(어두우면) 전등 켬
+LIGHT_OFF_BELOW = 2100          # 조도 값이 이보다 작으면(밝으면) 전등 끔 (두 값 사이에선 그대로 -> 깜빡임 방지)
+                                # ESP32 #1 셸의 light= 값을 밝을 때/어두울 때 보고 그 사이 값으로 맞추세요
 TEMP_MIN, TEMP_MAX = 20.0, 26.0 # 적정 온도 범위(℃) - 직접 정하세요
 BAD_SECONDS = 5                 # 바르지 않은 자세가 이 시간 이상 이어지면 알림 (멜로디는 한 번만)
 ALERT_POSTURES = ("turtle", "bad")   # 알림 대상: 거북목, 잘못된 자세 (잘못된 자세만 원하면 ("bad",))
@@ -364,10 +365,10 @@ def main():
 
         # 3) 조도 -> 전등 (히스테리시스)
         if active and light is not None:
-            if not lamp_on and light < LIGHT_ON_BELOW:
+            if not lamp_on and light > LIGHT_ON_ABOVE:
                 lamp_on = True
                 set_lamp(True)
-            elif lamp_on and light > LIGHT_OFF_ABOVE:
+            elif lamp_on and light < LIGHT_OFF_BELOW:
                 lamp_on = False
                 set_lamp(False)
         elif lamp_on:
